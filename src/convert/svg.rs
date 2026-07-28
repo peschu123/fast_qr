@@ -29,7 +29,7 @@ use super::{Builder, Color, ImageBackgroundShape, ModuleFunction, Shape};
 pub struct SvgBuilder {
     /// Command vector allows predefined or custom shapes
     /// The default is square, commands can be added using `.shape()`
-    commands: Vec<ModuleFunction>,
+    commands: Vec<Shape>,
     /// Commands can also have a custom color
     /// The default is `dot_color`, commands with specific colors can be
     /// added using `.shape_color()`
@@ -104,13 +104,13 @@ impl Builder for SvgBuilder {
     }
 
     fn shape(&mut self, shape: Shape) -> &mut Self {
-        self.commands.push(*shape);
+        self.commands.push(shape);
         self.command_colors.push(None);
         self
     }
 
     fn shape_color<C: Into<Color>>(&mut self, shape: Shape, color: C) -> &mut Self {
-        self.commands.push(*shape);
+        self.commands.push(shape);
         self.command_colors.push(Some(color.into()));
         self
     }
@@ -254,7 +254,7 @@ impl SvgBuilder {
     }
 
     fn path(&self, qr: &QRCode) -> String {
-        const DEFAULT_COMMAND: [ModuleFunction; 1] = [Shape::square];
+        const DEFAULT_COMMAND: [Shape; 1] = [Shape::Square];
         const DEFAULT_COMMAND_COLOR: [Option<Color>; 1] = [None];
 
         // TODO: cleanup this basic logic
@@ -263,11 +263,14 @@ impl SvgBuilder {
         } else {
             &DEFAULT_COMMAND_COLOR
         };
-        let commands: &[ModuleFunction] = if !self.commands.is_empty() {
+        let commands: &[Shape] = if !self.commands.is_empty() {
             &self.commands
         } else {
             &DEFAULT_COMMAND
         };
+
+        // Resolve the module functions once, outside of the per-module loop
+        let functions: Vec<ModuleFunction> = commands.iter().map(|shape| **shape).collect();
 
         let mut paths = vec![String::with_capacity(10 * qr.size * qr.size); commands.len()];
         for path in paths.iter_mut() {
@@ -281,17 +284,15 @@ impl SvgBuilder {
                     continue;
                 }
 
-                for (i, command) in commands.iter().enumerate() {
-                    paths[i].push_str(&command(y + self.margin, x + self.margin, cell));
+                for (i, function) in functions.iter().enumerate() {
+                    paths[i].push_str(&function(y + self.margin, x + self.margin, cell));
                 }
             }
         }
 
         for (i, &command) in commands.iter().enumerate() {
             let command_color = command_colors[i].as_ref().unwrap_or(&self.dot_color);
-            // Allows to compare if two function pointers are the same
-            // This works because there is no notion of Generics for `rounded_square`
-            if command as usize == Shape::rounded_square as ModuleFunction as usize {
+            if matches!(command, Shape::RoundedSquare) {
                 paths[i].push_str(&format!(
                     r##"" stroke-width=".3" stroke-linejoin="round" stroke="{}"##,
                     command_color.to_str()

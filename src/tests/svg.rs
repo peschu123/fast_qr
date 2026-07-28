@@ -21,6 +21,32 @@ fn it_embeds_an_image_via_data_uri() {
     assert!(svg.contains(&expected_href));
 }
 
+#[cfg(all(feature = "svg", not(feature = "wasm-bindgen")))]
+#[test]
+fn it_strokes_only_rounded_square_paths() {
+    use crate::convert::svg::SvgBuilder;
+    use crate::convert::{Builder, Shape};
+    use crate::{Module, QRBuilder, ECL};
+
+    fn custom(y: usize, x: usize, _: Module) -> String {
+        format!("M{x},{y}h1v.5h-1")
+    }
+
+    let qrcode = QRBuilder::new("https://example.com/")
+        .ecl(ECL::H)
+        .build()
+        .unwrap();
+
+    let svg = SvgBuilder::default()
+        .shape(Shape::RoundedSquare)
+        .shape(Shape::Command(custom))
+        .to_str(&qrcode);
+
+    // one path per shape, but only the rounded square one is stroked
+    assert_eq!(svg.matches("<path").count(), 2);
+    assert_eq!(svg.matches("stroke-linejoin").count(), 1);
+}
+
 #[cfg(feature = "svg")]
 #[test]
 fn check_svg_is_not_inverted() {
