@@ -27,13 +27,10 @@ use super::{Builder, Color, ImageBackgroundShape, ModuleFunction, Shape};
 
 /// Builder for svg, can set shape, margin, background_color, dot_color
 pub struct SvgBuilder {
-    /// Command vector allows predefined or custom shapes
-    /// The default is square, commands can be added using `.shape()`
-    commands: Vec<Shape>,
-    /// Commands can also have a custom color
-    /// The default is `dot_color`, commands with specific colors can be
-    /// added using `.shape_color()`
-    command_colors: Vec<Option<Color>>,
+    /// Commands allow predefined or custom shapes, each with an optional
+    /// custom color (default: `dot_color`). The default shape is square;
+    /// commands are added using `.shape()` / `.shape_color()`
+    commands: Vec<(Shape, Option<Color>)>,
     /// The margin for the svg, default is 4
     margin: usize,
     /// The background color for the svg, default is #FFFFFF
@@ -74,7 +71,6 @@ impl Default for SvgBuilder {
             dot_color: [0, 0, 0, 255].into(),
             margin: 4,
             commands: Vec::new(),
-            command_colors: Vec::new(),
 
             // Image Embedding
             image: None,
@@ -104,14 +100,12 @@ impl Builder for SvgBuilder {
     }
 
     fn shape(&mut self, shape: Shape) -> &mut Self {
-        self.commands.push(shape);
-        self.command_colors.push(None);
+        self.commands.push((shape, None));
         self
     }
 
     fn shape_color<C: Into<Color>>(&mut self, shape: Shape, color: C) -> &mut Self {
-        self.commands.push(shape);
-        self.command_colors.push(Some(color.into()));
+        self.commands.push((shape, Some(color.into())));
         self
     }
 
@@ -254,23 +248,16 @@ impl SvgBuilder {
     }
 
     fn path(&self, qr: &QRCode) -> String {
-        const DEFAULT_COMMAND: [Shape; 1] = [Shape::Square];
-        const DEFAULT_COMMAND_COLOR: [Option<Color>; 1] = [None];
+        const DEFAULT_COMMANDS: [(Shape, Option<Color>); 1] = [(Shape::Square, None)];
 
-        // TODO: cleanup this basic logic
-        let command_colors: &[Option<Color>] = if !self.commands.is_empty() {
-            &self.command_colors
-        } else {
-            &DEFAULT_COMMAND_COLOR
-        };
-        let commands: &[Shape] = if !self.commands.is_empty() {
+        let commands: &[(Shape, Option<Color>)] = if !self.commands.is_empty() {
             &self.commands
         } else {
-            &DEFAULT_COMMAND
+            &DEFAULT_COMMANDS
         };
 
         // Resolve the module functions once, outside of the per-module loop
-        let functions: Vec<ModuleFunction> = commands.iter().map(|shape| **shape).collect();
+        let functions: Vec<ModuleFunction> = commands.iter().map(|(shape, _)| **shape).collect();
 
         let mut paths = vec![String::with_capacity(10 * qr.size * qr.size); commands.len()];
         for path in paths.iter_mut() {
@@ -290,8 +277,8 @@ impl SvgBuilder {
             }
         }
 
-        for (i, &command) in commands.iter().enumerate() {
-            let command_color = command_colors[i].as_ref().unwrap_or(&self.dot_color);
+        for (i, (command, color)) in commands.iter().enumerate() {
+            let command_color = color.as_ref().unwrap_or(&self.dot_color);
             if matches!(command, Shape::RoundedSquare) {
                 paths[i].push_str(&format!(
                     r##"" stroke-width=".3" stroke-linejoin="round" stroke="{}"##,
